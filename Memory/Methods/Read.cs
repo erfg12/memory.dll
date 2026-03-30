@@ -384,41 +384,23 @@ namespace Memory
                 return "";
         }
 
-        public T ReadMemory<T>(string address, string file = "")
+        public unsafe T ReadMemory<T>(string address, string file = "")
         {
-            object ReadOutput = null;
+            var T_type = typeof(T);
+            var T_size = sizeof(T);
 
-            switch (Type.GetTypeCode(typeof(T)))
+            var bytes = ReadBytes(address, T_size);
+
+            if (bytes == null || bytes.Length < T_size)
             {
-                case TypeCode.String:
-                    ReadOutput = ReadString(address, file);
-                    break;
-                case TypeCode.Int32:
-                    ReadOutput = ReadInt(address, file);
-                    break;
-                case TypeCode.Int64:
-                    ReadOutput = ReadLong(address, file);
-                    break;
-                case TypeCode.Byte:
-                    ReadOutput = ReadByte(address, file);
-                    break;
-                case TypeCode.Double:
-                    ReadOutput = ReadDouble(address, file);
-                    break;
-                case TypeCode.Decimal:
-                    ReadOutput = ReadFloat(address, file);
-                    break;
-                case TypeCode.UInt32:
-                    ReadOutput = ReadUInt(address, file);
-                    break;
-                default:
-                    break;
+                return default;
             }
 
-            if (ReadOutput != null)
-                return (T)Convert.ChangeType(ReadOutput, typeof(T));
-            else
-                return default(T);
+
+            fixed (byte* ptr = bytes)
+            {
+                return *(T*)ptr;
+            }
         }
 
         ConcurrentDictionary<string, CancellationTokenSource> ReadTokenSrcs = new ConcurrentDictionary<string, CancellationTokenSource>();
