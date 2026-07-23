@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Collections.Generic;
@@ -96,9 +96,12 @@ namespace Memory
 
                 mProc.Handle = Imps.OpenProcess(0x1F0FFF, true, pid);
 
-                try {
-                    Process.EnterDebugMode(); 
-                } catch (Win32Exception) {
+                try
+                {
+                    Process.EnterDebugMode();
+                }
+                catch (Win32Exception)
+                {
                     //Debug.WriteLine("WARNING: You are not running with raised privileges! Visit https://github.com/erfg12/memory.dll/wiki/Administrative-Privileges"); 
                 }
 
@@ -123,7 +126,8 @@ namespace Memory
                 FailReason = "";
                 return true;
             }
-            catch (Exception ex) {
+            catch (Exception ex)
+            {
                 Debug.WriteLine("ERROR: OpenProcess has crashed. " + ex);
                 FailReason = "OpenProcess has crashed. " + ex;
                 return false;
@@ -248,7 +252,164 @@ namespace Memory
                     sw.WriteLine(func);
                 }
             }
-        }        
+        }
+
+
+
+        #region 地址转byte[]
+        /// <summary>
+        /// 将十六进制地址字符串转换为小端序 byte[]。
+        ///
+        /// addressSize：
+        /// 0 = 根据地址大小自动选择 4 或 8 字节
+        /// 4 = 强制返回 4 字节
+        /// 8 = 强制返回 8 字节
+        /// </summary>
+        public static byte[] HexAddressStringToBytes(
+            string hexAddress,
+            int addressSize = 0)
+        {
+            if (string.IsNullOrWhiteSpace(hexAddress))
+            {
+                throw new ArgumentException(
+                    "十六进制地址字符串不能为空。",
+                    nameof(hexAddress));
+            }
+
+            string normalized = NormalizeHexAddress(hexAddress);
+
+            if (!ulong.TryParse(
+                    normalized,
+                    NumberStyles.AllowHexSpecifier,
+                    CultureInfo.InvariantCulture,
+                    out ulong addressValue))
+            {
+                throw new FormatException(
+                    $"“{hexAddress}”不是有效的十六进制地址。");
+            }
+
+            return UInt64AddressToBytes(
+                addressValue,
+                addressSize);
+        }
+
+        /// <summary>
+        /// 将 UIntPtr 地址转换为小端序 byte[]。
+        ///
+        /// addressSize：
+        /// 0 = 根据地址大小自动选择 4 或 8 字节
+        /// 4 = 强制返回 4 字节
+        /// 8 = 强制返回 8 字节
+        /// </summary>
+        public static byte[] UIntPtrToBytes(
+            UIntPtr address,
+            int addressSize = 0)
+        {
+            return UInt64AddressToBytes(
+                address.ToUInt64(),
+                addressSize);
+        }
+
+        /// <summary>
+        /// 将 ulong 地址转换为小端序 byte[]。
+        /// </summary>
+        private static byte[] UInt64AddressToBytes(
+            ulong address,
+            int addressSize)
+        {
+            if (addressSize != 0 &&
+                addressSize != 4 &&
+                addressSize != 8)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(addressSize),
+                    "地址大小只能是 0、4 或 8。");
+            }
+
+            if (addressSize == 0)
+            {
+                addressSize = address <= uint.MaxValue
+                    ? 4
+                    : 8;
+            }
+
+            byte[] result;
+
+            if (addressSize == 4)
+            {
+                if (address > uint.MaxValue)
+                {
+                    throw new OverflowException(
+                        $"地址 0x{address:X} 超出了 32 位地址范围。");
+                }
+
+                result = BitConverter.GetBytes(
+                    (uint)address);
+            }
+            else
+            {
+                result = BitConverter.GetBytes(address);
+            }
+
+            // 确保结果始终是小端序
+            if (!BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(result);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 清理地址字符串中的前缀和分隔符。
+        /// </summary>
+        private static string NormalizeHexAddress(
+            string hexAddress)
+        {
+            string normalized = hexAddress.Trim();
+
+            if (normalized.StartsWith(
+                    "0x",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = normalized.Substring(2);
+            }
+
+            normalized = normalized
+                .Replace(" ", string.Empty)
+                .Replace("_", string.Empty)
+                .Replace("-", string.Empty)
+                .Replace(",", string.Empty);
+
+            if (normalized.Length == 0)
+            {
+                throw new FormatException(
+                    "十六进制地址没有有效字符。");
+            }
+
+            foreach (char character in normalized)
+            {
+                if (!Uri.IsHexDigit(character))
+                {
+                    throw new FormatException(
+                        $"字符“{character}”不是有效的十六进制字符。");
+                }
+            }
+
+            /*
+             * 不需要检查字符数量是否为偶数。
+             *
+             * 例如：
+             * 2110763E1C4
+             *
+             * 会被解析为数值：
+             * 0x000002110763E1C4
+             */
+            return normalized;
+        }
+        #endregion
+
+
 
         /// <summary>
         /// Convert code from string to real address. If path is not blank, will pull from ini file.
@@ -294,7 +455,8 @@ namespace Memory
                 try
                 {
                     return new UIntPtr(Convert.ToUInt32(theCode, 16));
-                } catch
+                }
+                catch
                 {
                     Console.WriteLine("Error in GetCode(). Failed to read address " + theCode);
                     return UIntPtr.Zero;
@@ -316,7 +478,7 @@ namespace Memory
                 foreach (string oldOffsets in newerOffsets)
                 {
                     string test = oldOffsets;
-                    if (oldOffsets.Contains("0x")) test = oldOffsets.Replace("0x","");
+                    if (oldOffsets.Contains("0x")) test = oldOffsets.Replace("0x", "");
                     int preParse = 0;
                     if (!oldOffsets.Contains("-"))
                         preParse = Int32.Parse(test, NumberStyles.AllowHexSpecifier);
@@ -331,7 +493,7 @@ namespace Memory
                 int[] offsets = offsetsList.ToArray();
 
                 bool mainBase = (theCode.ToLower().Contains("base") || theCode.ToLower().Contains("main")) && !theCode.ToLower().Contains(".dll") && !theCode.ToLower().Contains(".exe");
-                
+
                 if (mainBase)
                     ReadProcessMemory(mProc.Handle, (UIntPtr)((int)mProc.MainModule.BaseAddress + offsets[0]), memoryAddress, (UIntPtr)size, IntPtr.Zero);
                 else if (!mainBase && theCode.Contains("+"))
@@ -379,7 +541,7 @@ namespace Memory
                 IntPtr altModule = IntPtr.Zero;
                 //Debug.WriteLine("newOffsets=" + newOffsets);
                 bool mainBase = (theCode.ToLower().Contains("base") || theCode.ToLower().Contains("main")) && !theCode.ToLower().Contains(".dll") && !theCode.ToLower().Contains(".exe");
-                
+
                 if (mainBase)
                     altModule = mProc.MainModule.BaseAddress;
                 else if (!mainBase && theCode.Contains("+"))
@@ -415,7 +577,7 @@ namespace Memory
         /// </summary>
         /// <param name="name">name of module</param>
         /// <returns></returns>
-        public IntPtr GetModuleAddressByName (string name)
+        public IntPtr GetModuleAddressByName(string name)
         {
             return mProc.Process.Modules.Cast<ProcessModule>().SingleOrDefault(m => string.Equals(m.ModuleName, name, StringComparison.OrdinalIgnoreCase)).BaseAddress;
         }
@@ -450,7 +612,8 @@ namespace Memory
 
             if (!theCode.Contains("+") && !theCode.Contains(","))
             {
-                try {
+                try
+                {
                     return new UIntPtr(Convert.ToUInt64(theCode, 16));
                 }
                 catch
@@ -483,7 +646,7 @@ namespace Memory
                 Int64[] offsets = offsetsList.ToArray();
 
                 bool mainBase = (theCode.ToLower().Contains("base") || theCode.ToLower().Contains("main")) && !theCode.ToLower().Contains(".dll") && !theCode.ToLower().Contains(".exe");
-                
+
                 if (mainBase)
                     ReadProcessMemory(mProc.Handle, (UIntPtr)((Int64)mProc.MainModule.BaseAddress + offsets[0]), memoryAddress, (UIntPtr)size, IntPtr.Zero);
                 else if (!mainBase && theCode.Contains("+"))
@@ -527,7 +690,7 @@ namespace Memory
                 IntPtr altModule = IntPtr.Zero;
 
                 bool mainBase = (theCode.ToLower().Contains("base") || theCode.ToLower().Contains("main")) && !theCode.ToLower().Contains(".dll") && !theCode.ToLower().Contains(".exe");
-                
+
                 if (mainBase)
                     altModule = mProc.MainModule.BaseAddress;
                 else if (!mainBase && theCode.Contains("+"))
@@ -632,165 +795,554 @@ namespace Memory
         /// <remarks>Please ensure that you use the proper replaceCount
         /// if you replace halfway in an instruction you may cause bad things</remarks>
         /// <returns>UIntPtr to created code cave for use for later deallocation</returns>
-        public UIntPtr CreateCodeCave(string code, byte[] newBytes, int replaceCount, int size = 0x1000, string file = "")
+        /// 
+
+        private static bool CanUseRelativeJump(
+            UIntPtr from,
+            UIntPtr to,
+            int instructionLength)
         {
+            long displacement =
+                checked(
+                    (long)to.ToUInt64() -
+                    (long)from.ToUInt64() -
+                    instructionLength);
+
+            return displacement >= int.MinValue &&
+                   displacement <= int.MaxValue;
+        }
+
+        private static int GetRelativeJumpOffset(
+            UIntPtr from,
+            UIntPtr to,
+            int instructionLength)
+        {
+            long displacement =
+                checked(
+                    (long)to.ToUInt64() -
+                    (long)from.ToUInt64() -
+                    instructionLength);
+
+            if (displacement < int.MinValue ||
+                displacement > int.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    "目标地址超出了 E9 相对跳转的 ±2 GB 范围。");
+            }
+
+            return (int)displacement;
+        }
+
+        private const uint MEM_RELEASE = 0x8000;
+        public UIntPtr CreateCodeCave(
+            string code,
+            byte[] newBytes,
+            int replaceCount,
+            int size = 0x1000,
+            string file = "")
+        {
+            if (newBytes == null)
+            {
+                throw new ArgumentNullException(nameof(newBytes));
+            }
+
             if (replaceCount < 5)
-                return UIntPtr.Zero; // returning UIntPtr.Zero instead of throwing an exception
-                                     // to better match existing code
+            {
+                return UIntPtr.Zero;
+            }
 
-            UIntPtr theCode;
-            theCode = GetCode(code, file);
-            UIntPtr address = theCode;
+            if (size <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(size));
+            }
 
-            // if x64 we need to try to allocate near the address so we dont run into the +-2GB limit of the 0xE9 jmp
+            // newBytes 后面还需要一个 5 字节的 E9 跳回原代码
+            int requiredSize = checked(newBytes.Length + 5);
+
+            if (size < requiredSize)
+            {
+                throw new ArgumentException(
+                    $"分配大小不足，至少需要 {requiredSize} 字节。",
+                    nameof(size));
+            }
+
+            UIntPtr address = GetCode(code, file);
+
+            if (address == UIntPtr.Zero)
+            {
+                return UIntPtr.Zero;
+            }
 
             UIntPtr caveAddress = UIntPtr.Zero;
-            UIntPtr prefered = address;
+            UIntPtr preferredAddress = address;
 
-            for(var i = 0; i < 10 && caveAddress == UIntPtr.Zero; i++)
+            for (int i = 0; i < 10; i++)
             {
-                caveAddress = VirtualAllocEx(mProc.Handle, FindFreeBlockForRegion(prefered, (uint)size), (uint)size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+                UIntPtr candidateAddress =
+                    FindFreeBlockForRegion(
+                        preferredAddress,
+                        (uint)size);
 
-                if (caveAddress == UIntPtr.Zero)
-                    prefered = UIntPtr.Add(prefered, 0x10000);
-            }
-
-            // Failed to allocate memory around the address we wanted let windows handle it and hope for the best?
-            if (caveAddress == UIntPtr.Zero)
-                caveAddress = VirtualAllocEx(mProc.Handle, UIntPtr.Zero, (uint)size, MEM_COMMIT | MEM_RESERVE,
-                                             PAGE_EXECUTE_READWRITE);
-
-            int nopsNeeded = replaceCount > 5 ? replaceCount - 5 : 0;
-
-            // (to - from - 5)
-            int offset = (int)((long)caveAddress - (long)address - 5);
-
-            byte[] jmpBytes = new byte[5 + nopsNeeded];
-            jmpBytes[0] = 0xE9;
-            BitConverter.GetBytes(offset).CopyTo(jmpBytes, 1);
-
-            for(var i = 5; i < jmpBytes.Length; i++)
-            {
-                jmpBytes[i] = 0x90;
-            }
-
-            byte[] caveBytes = new byte[5 + newBytes.Length];
-            offset = (int)(((long)address + jmpBytes.Length) - ((long)caveAddress + newBytes.Length) - 5);
-
-            newBytes.CopyTo(caveBytes, 0);
-            caveBytes[newBytes.Length] = 0xE9;
-            BitConverter.GetBytes(offset).CopyTo(caveBytes, newBytes.Length + 1);
-
-            WriteBytes(caveAddress, caveBytes);
-            WriteBytes(address, jmpBytes);
-
-            return caveAddress;
-        }
-        
-        private UIntPtr FindFreeBlockForRegion(UIntPtr baseAddress, uint size)
-        {
-            UIntPtr minAddress = UIntPtr.Subtract(baseAddress, 0x70000000);
-            UIntPtr maxAddress = UIntPtr.Add(baseAddress, 0x70000000);
-
-            UIntPtr ret = UIntPtr.Zero;
-            UIntPtr tmpAddress = UIntPtr.Zero;
-
-            GetSystemInfo(out SYSTEM_INFO si);
-
-            if (mProc.Is64Bit)
-            {
-                if ((long)minAddress > (long)si.maximumApplicationAddress ||
-                    (long)minAddress < (long)si.minimumApplicationAddress)
-                    minAddress = si.minimumApplicationAddress;
-
-                if ((long)maxAddress < (long)si.minimumApplicationAddress ||
-                    (long)maxAddress > (long)si.maximumApplicationAddress)
-                    maxAddress = si.maximumApplicationAddress;
-            }
-            else
-            {
-                minAddress = si.minimumApplicationAddress;
-                maxAddress = si.maximumApplicationAddress;
-            }
-
-            MEMORY_BASIC_INFORMATION mbi;
-
-            UIntPtr current = minAddress;
-            UIntPtr previous = current;
-
-            while (VirtualQueryEx(mProc.Handle, current, out mbi).ToUInt64() != 0)
-            {
-               if ((long)mbi.BaseAddress > (long)maxAddress)
-                    return UIntPtr.Zero;  // No memory found, let windows handle
-
-                if (mbi.State == MEM_FREE && mbi.RegionSize > size)
+                if (candidateAddress != UIntPtr.Zero)
                 {
-                    if ((long)mbi.BaseAddress % si.allocationGranularity > 0)
+                    UIntPtr allocatedAddress = VirtualAllocEx(
+                        mProc.Handle,
+                        candidateAddress,
+                        (uint)size,
+                        MEM_COMMIT | MEM_RESERVE,
+                        PAGE_EXECUTE_READWRITE);
+
+                    if (allocatedAddress != UIntPtr.Zero)
                     {
-                        // The whole size can not be used
-                        tmpAddress = mbi.BaseAddress;
-                        int offset = (int)(si.allocationGranularity -
-                                           ((long)tmpAddress % si.allocationGranularity));
-
-                        // Check if there is enough left
-                        if((mbi.RegionSize - offset) >= size)
+                        /*
+                         * 即使找到了并分配成功，也必须确认 E9 相对跳转
+                         * 能够到达该地址。
+                         */
+                        if (CanUseRelativeJump(
+                            address,
+                            allocatedAddress,
+                            instructionLength: 5))
                         {
-                            // yup there is enough
-                            tmpAddress = UIntPtr.Add(tmpAddress, offset);
-
-                            if((long)tmpAddress < (long)baseAddress)
-                            {
-                                tmpAddress = UIntPtr.Add(tmpAddress, (int)(mbi.RegionSize - offset - size));
-
-                                if ((long)tmpAddress > (long)baseAddress)
-                                    tmpAddress = baseAddress;
-
-                                // decrease tmpAddress until its alligned properly
-                                tmpAddress = UIntPtr.Subtract(tmpAddress, (int)((long)tmpAddress % si.allocationGranularity));
-                            }
-
-                            // if the difference is closer then use that
-                            if (Math.Abs((long)tmpAddress - (long)baseAddress) < Math.Abs((long)ret - (long)baseAddress))
-                                ret = tmpAddress;
-                        }
-                    }
-                    else
-                    {
-                        tmpAddress = mbi.BaseAddress;
-
-                        if((long)tmpAddress < (long)baseAddress) // try to get it the cloest possible 
-                                                                 // (so to the end of the region - size and
-                                                                 // aligned by system allocation granularity)
-                        {
-                            tmpAddress = UIntPtr.Add(tmpAddress, (int)(mbi.RegionSize - size));
-
-                            if ((long)tmpAddress > (long)baseAddress)
-                                tmpAddress = baseAddress;
-
-                            // decrease until aligned properly
-                            tmpAddress =
-                                UIntPtr.Subtract(tmpAddress, (int)((long)tmpAddress % si.allocationGranularity));
+                            caveAddress = allocatedAddress;
+                            break;
                         }
 
-                        if (Math.Abs((long)tmpAddress - (long)baseAddress) < Math.Abs((long)ret - (long)baseAddress))
-                            ret = tmpAddress;
+                        // 地址太远，不能使用 E9，释放后继续找
+                        VirtualFreeEx(
+                            mProc.Handle,
+                            allocatedAddress,
+                            UIntPtr.Zero,
+                            MEM_RELEASE);
                     }
                 }
 
-                if (mbi.RegionSize % si.allocationGranularity > 0)
-                    mbi.RegionSize += si.allocationGranularity - (mbi.RegionSize % si.allocationGranularity);
+                ulong nextPreferred =
+                    preferredAddress.ToUInt64() + 0x10000UL;
 
-                previous = current;
-                current = new UIntPtr( ((ulong)mbi.BaseAddress) + (ulong)mbi.RegionSize);
-
-                if ((long)current >= (long)maxAddress)
-                    return ret;
-
-                if ((long)previous >= (long)current)
-                    return ret; // Overflow
+                preferredAddress = new UIntPtr(nextPreferred);
             }
 
-            return ret;
+            /*
+             * 这里不建议盲目让 Windows 随机分配，然后直接用 E9。
+             * 随机地址可能超过相对跳转的 ±2 GB 范围。
+             */
+            if (caveAddress == UIntPtr.Zero)
+            {
+                return UIntPtr.Zero;
+            }
+
+            int nopsNeeded = replaceCount - 5;
+
+            int jumpToCaveOffset = GetRelativeJumpOffset(
+                address,
+                caveAddress,
+                instructionLength: 5);
+
+            byte[] jumpToCaveBytes =
+                new byte[5 + nopsNeeded];
+
+            jumpToCaveBytes[0] = 0xE9;
+
+            BitConverter
+                .GetBytes(jumpToCaveOffset)
+                .CopyTo(jumpToCaveBytes, 1);
+
+            for (int i = 5; i < jumpToCaveBytes.Length; i++)
+            {
+                jumpToCaveBytes[i] = 0x90;
+            }
+
+            byte[] caveBytes =
+                new byte[newBytes.Length + 5];
+
+            newBytes.CopyTo(caveBytes, 0);
+
+            UIntPtr jumpBackInstructionAddress =
+                new UIntPtr(
+                    caveAddress.ToUInt64() +
+                    (ulong)newBytes.Length);
+
+            UIntPtr returnAddress =
+                new UIntPtr(
+                    address.ToUInt64() +
+                    (ulong)replaceCount);
+
+            int jumpBackOffset = GetRelativeJumpOffset(
+                jumpBackInstructionAddress,
+                returnAddress,
+                instructionLength: 5);
+
+            caveBytes[newBytes.Length] = 0xE9;
+
+            BitConverter
+                .GetBytes(jumpBackOffset)
+                .CopyTo(caveBytes, newBytes.Length + 1);
+
+            WriteBytes(caveAddress, caveBytes);
+            WriteBytes(address, jumpToCaveBytes);
+
+            return caveAddress;
+        }
+
+        private const uint MEM_FREE = 0x10000;
+
+        /// <summary>
+        /// 查找目标进程中距离 baseAddress 最近的空闲虚拟地址。
+        /// 返回值只是候选地址，仍需使用 VirtualAllocEx 真正分配。
+        /// </summary>
+        public UIntPtr FindFreeBlockForRegion(
+            UIntPtr baseAddress,
+            uint size)
+        {
+            if (baseAddress == UIntPtr.Zero)
+            {
+                return UIntPtr.Zero;
+            }
+
+            if (size == 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(size),
+                    "分配大小必须大于 0。");
+            }
+
+            if (mProc.Handle == IntPtr.Zero)
+            {
+                throw new InvalidOperationException(
+                    "目标进程句柄无效，请先打开目标进程。");
+            }
+
+            GetSystemInfo(out SYSTEM_INFO systemInfo);
+
+            ulong target = baseAddress.ToUInt64();
+            ulong requestedSize = size;
+
+            ulong minimumApplicationAddress =
+                systemInfo.minimumApplicationAddress.ToUInt64();
+
+            ulong maximumApplicationAddress =
+                systemInfo.maximumApplicationAddress.ToUInt64();
+
+            ulong allocationGranularity =
+                systemInfo.allocationGranularity;
+
+            if (allocationGranularity == 0)
+            {
+                throw new InvalidOperationException(
+                    "系统分配粒度为 0。");
+            }
+
+            /*
+             * 32 位目标进程的地址不能超过 0xFFFFFFFF。
+             * 如果当前程序是 64 位，GetSystemInfo 返回的最大地址
+             * 可能是 64 位进程的最大用户地址，因此需要限制。
+             */
+            if (!mProc.Is64Bit)
+            {
+                maximumApplicationAddress =
+                    Math.Min(
+                        maximumApplicationAddress,
+                        uint.MaxValue);
+            }
+
+            if (target < minimumApplicationAddress ||
+                target > maximumApplicationAddress)
+            {
+                return UIntPtr.Zero;
+            }
+
+            const ulong searchRadius = 0x70000000UL;
+
+            ulong searchStart;
+            ulong searchEnd;
+
+            if (mProc.Is64Bit)
+            {
+                ulong calculatedStart =
+                    target >= searchRadius
+                        ? target - searchRadius
+                        : 0;
+
+                searchStart = Math.Max(
+                    calculatedStart,
+                    minimumApplicationAddress);
+
+                ulong calculatedEnd =
+                    AddSaturating(target, searchRadius);
+
+                searchEnd = Math.Min(
+                    calculatedEnd,
+                    maximumApplicationAddress);
+            }
+            else
+            {
+                /*
+                 * 对于 32 位目标进程，直接搜索整个用户地址空间。
+                 */
+                searchStart = minimumApplicationAddress;
+                searchEnd = maximumApplicationAddress;
+            }
+
+            ulong bestAddress = 0;
+            ulong bestDistance = ulong.MaxValue;
+
+            ulong currentAddress = searchStart;
+
+            while (currentAddress <= searchEnd)
+            {
+                UIntPtr queryAddress =
+                    new UIntPtr(currentAddress);
+
+                UIntPtr queryResult = VirtualQueryEx(
+                    mProc.Handle,
+                    queryAddress,
+                    out MEMORY_BASIC_INFORMATION memoryInfo);
+
+                if (queryResult == UIntPtr.Zero)
+                {
+                    break;
+                }
+
+                ulong regionStart =
+                    memoryInfo.BaseAddress.ToUInt64();
+
+                /*
+                 * 如果 RegionSize 在结构体中定义为 UIntPtr，
+                 * 这种转换方式可以直接使用。
+                 */
+                ulong regionSize =
+                    (ulong)memoryInfo.RegionSize;
+
+                if (regionSize == 0)
+                {
+                    break;
+                }
+
+                ulong regionEndExclusive =
+                    AddSaturating(regionStart, regionSize);
+
+                /*
+                 * 防止结构体错误、地址溢出或死循环。
+                 */
+                if (regionEndExclusive <= currentAddress)
+                {
+                    break;
+                }
+
+                if (regionStart > searchEnd)
+                {
+                    break;
+                }
+
+                if (memoryInfo.State == MEM_FREE)
+                {
+                    /*
+                     * 将空闲区域限制在本次搜索范围中。
+                     */
+                    ulong usableStart =
+                        Math.Max(regionStart, searchStart);
+
+                    ulong searchEndExclusive =
+                        AddSaturating(searchEnd, 1);
+
+                    ulong usableEndExclusive =
+                        Math.Min(
+                            regionEndExclusive,
+                            searchEndExclusive);
+
+                    if (usableEndExclusive > usableStart)
+                    {
+                        ulong usableSize =
+                            usableEndExclusive - usableStart;
+
+                        if (usableSize >= requestedSize)
+                        {
+                            /*
+                             * 第一个合法的分配粒度对齐地址。
+                             */
+                            ulong firstAlignedAddress =
+                                AlignUp(
+                                    usableStart,
+                                    allocationGranularity);
+
+                            /*
+                             * 候选地址最大只能是：
+                             * 区域末尾 - 申请大小。
+                             */
+                            ulong latestPossibleAddress =
+                                usableEndExclusive -
+                                requestedSize;
+
+                            ulong lastAlignedAddress =
+                                AlignDown(
+                                    latestPossibleAddress,
+                                    allocationGranularity);
+
+                            if (firstAlignedAddress <=
+                                lastAlignedAddress)
+                            {
+                                ulong candidateAddress =
+                                    GetClosestAlignedAddress(
+                                        target,
+                                        firstAlignedAddress,
+                                        lastAlignedAddress,
+                                        allocationGranularity);
+
+                                ulong candidateDistance =
+                                    AddressDistance(
+                                        candidateAddress,
+                                        target);
+
+                                if (bestAddress == 0 ||
+                                    candidateDistance <
+                                    bestDistance)
+                                {
+                                    bestAddress =
+                                        candidateAddress;
+
+                                    bestDistance =
+                                        candidateDistance;
+                                }
+                                else if (
+                                    candidateDistance ==
+                                    bestDistance &&
+                                    candidateAddress <
+                                    bestAddress)
+                                {
+                                    /*
+                                     * 距离相等时选择较低的地址。
+                                     */
+                                    bestAddress =
+                                        candidateAddress;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                /*
+                 * VirtualQueryEx 返回的：
+                 *
+                 * BaseAddress + RegionSize
+                 *
+                 * 就是下一个区域的起点。
+                 * 不要对 RegionSize 再做 allocationGranularity 对齐。
+                 */
+                currentAddress = regionEndExclusive;
+            }
+
+            return bestAddress == 0
+                ? UIntPtr.Zero
+                : new UIntPtr(bestAddress);
+        }
+
+        private static ulong GetClosestAlignedAddress(
+            ulong target,
+            ulong firstAddress,
+            ulong lastAddress,
+            ulong alignment)
+        {
+            if (target <= firstAddress)
+            {
+                return firstAddress;
+            }
+
+            if (target >= lastAddress)
+            {
+                return lastAddress;
+            }
+
+            ulong lowerAddress =
+                AlignDown(target, alignment);
+
+            ulong upperAddress =
+                AlignUp(target, alignment);
+
+            if (lowerAddress < firstAddress)
+            {
+                lowerAddress = firstAddress;
+            }
+
+            if (lowerAddress > lastAddress)
+            {
+                lowerAddress = lastAddress;
+            }
+
+            if (upperAddress < firstAddress)
+            {
+                upperAddress = firstAddress;
+            }
+
+            if (upperAddress > lastAddress)
+            {
+                upperAddress = lastAddress;
+            }
+
+            ulong lowerDistance =
+                AddressDistance(lowerAddress, target);
+
+            ulong upperDistance =
+                AddressDistance(upperAddress, target);
+
+            /*
+             * 距离相等时优先返回较低地址。
+             */
+            return lowerDistance <= upperDistance
+                ? lowerAddress
+                : upperAddress;
+        }
+
+        private static ulong AddressDistance(
+            ulong address1,
+            ulong address2)
+        {
+            return address1 >= address2
+                ? address1 - address2
+                : address2 - address1;
+        }
+
+        private static ulong AlignDown(
+            ulong value,
+            ulong alignment)
+        {
+            if (alignment == 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(alignment));
+            }
+
+            return value - value % alignment;
+        }
+
+        private static ulong AlignUp(
+            ulong value,
+            ulong alignment)
+        {
+            if (alignment == 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(alignment));
+            }
+
+            ulong remainder = value % alignment;
+
+            if (remainder == 0)
+            {
+                return value;
+            }
+
+            ulong addition = alignment - remainder;
+
+            return AddSaturating(value, addition);
+        }
+
+        private static ulong AddSaturating(
+            ulong value,
+            ulong addition)
+        {
+            return value > ulong.MaxValue - addition
+                ? ulong.MaxValue
+                : value + addition;
         }
 #endif
 
@@ -849,7 +1401,8 @@ namespace Memory
             }
         }
 
-        public byte[] FileToBytes(string path, bool dontDelete = false) {
+        public byte[] FileToBytes(string path, bool dontDelete = false)
+        {
             byte[] newArray = File.ReadAllBytes(path);
             if (!dontDelete)
                 File.Delete(path);
