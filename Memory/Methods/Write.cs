@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -38,7 +38,8 @@ namespace Memory
                     return false;
                 }
             }
-            else {
+            else
+            {
                 Debug.WriteLine("Adding Freezing Address " + address + " Value " + value);
             }
 
@@ -76,6 +77,58 @@ namespace Memory
             {
                 Debug.WriteLine("ERROR: Address " + address + " was not frozen.");
             }
+        }
+
+
+
+        public bool ChangeProtection(
+            UIntPtr address,
+            int size,
+            MemoryProtection newProtection,
+            out MemoryProtection oldProtection)
+        {
+            oldProtection = 0;
+
+            if (mProc == null ||
+                mProc.Handle == IntPtr.Zero)
+            {
+                Debug.WriteLine(
+                    "ChangeProtection error：The target process handle is invalid。");
+
+                return false;
+            }
+
+            if (address == UIntPtr.Zero ||
+                address.ToUInt64() < 0x10000)
+            {
+                Debug.WriteLine(
+                    $"ChangeProtection error：Invalid address，0x{address.ToUInt64():X}。");
+
+                return false;
+            }
+
+            if (size <= 0)
+            {
+                Debug.WriteLine(
+                    $"ChangeProtection error：Invalid size，{size}。");
+
+                return false;
+            }
+
+            bool result = VirtualProtectEx(
+                mProc.Handle,
+                address,
+                (UIntPtr)(uint)size,
+                newProtection,
+                out oldProtection);
+
+            if (!result)
+            {
+                Debug.WriteLine(
+                    $"VirtualProtectEx error，Address：0x{address.ToUInt64():X}");
+            }
+
+            return result;
         }
 
         ///<summary>
@@ -173,14 +226,78 @@ namespace Memory
             }
 
             //Debug.Write("DEBUG: Writing bytes [TYPE:" + type + " ADDR:" + theCode + "] " + String.Join(",", memory) + Environment.NewLine);
-            MemoryProtection OldMemProt = 0x00;
-            bool WriteProcMem = false;
-            //if (RemoveWriteProtection)
-            //    ChangeProtection(code, MemoryProtection.ExecuteReadWrite, out OldMemProt, file); // change protection
-            WriteProcMem = WriteProcessMemory(mProc.Handle, theCode, memory, (UIntPtr)size, IntPtr.Zero);
-            //if (RemoveWriteProtection)
-            //    ChangeProtection(code, OldMemProt, out _, file); // restore
-            return WriteProcMem;
+            MemoryProtection oldMemProtection = 0;
+            bool protectionChanged = false;
+            try
+            {
+                if (RemoveWriteProtection)
+                {
+                    protectionChanged = ChangeProtection(
+                        theCode,
+                        size,
+                        MemoryProtection.ExecuteReadWrite,
+                        out oldMemProtection);
+
+                    if (!protectionChanged)
+                    {
+                        Debug.WriteLine(
+                            $"Unable to modify address 0x{theCode.ToUInt64():X} the protection attribute.");
+
+                        return false;
+                    }
+                }
+
+                bool writeSucceeded = WriteProcessMemory(
+                    mProc.Handle,
+                    theCode,
+                    memory,
+                    (UIntPtr)(uint)size,
+                    IntPtr.Zero);
+
+                if (!writeSucceeded)
+                {
+                    Debug.WriteLine(
+                        $"WriteProcessMemory error，Address：0x{theCode.ToUInt64():X}");
+
+                    return false;
+                }
+
+                /*
+                 * If machine code is written, refresh the instruction cache.
+                 */
+                if (!FlushInstructionCache(
+                    mProc.Handle,
+                    theCode,
+                    (UIntPtr)(uint)size))
+                {
+                    Debug.WriteLine(
+                        $"FlushInstructionCache error");
+                }
+
+                return true;
+            }
+            finally
+            {
+                /*
+                 * Regardless of whether the write is successful, failed, or an exception occurs, restore the original protected properties.
+                 */
+                if (RemoveWriteProtection &&
+                    protectionChanged)
+                {
+                    bool restored = ChangeProtection(
+                        theCode,
+                        size,
+                        oldMemProtection,
+                        out _);
+
+                    if (!restored)
+                    {
+                        Debug.WriteLine(
+                            $"Warning：Address 0x{theCode.ToUInt64():X} " +
+                            "The original memory protection attribute recovery failed.");
+                    }
+                }
+            }
         }
 
         /// <summary>
